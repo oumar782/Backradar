@@ -1,62 +1,48 @@
 
 import { Pool } from "pg";
-import { existsSync, readFileSync } from "node:fs";
 import tls from "node:tls";
 import "./env.js";
 
 // ======================================
-// CONFIGURATION SSL POSTGRESQL / SUPABASE
+// CONFIGURATION SSL SUPABASE
 // ======================================
+
+const caCertificate = process.env.DATABASE_SSL_CA?.trim();
+
+if (!caCertificate) {
+  throw new Error(
+    "DATABASE_SSL_CA manquante : certificat CA Supabase requis."
+  );
+}
 
 const ssl = {
   rejectUnauthorized: true,
-  ca: tls.rootCertificates
+  ca: [
+    ...tls.rootCertificates,
+    caCertificate
+  ]
 };
 
-// Chargement facultatif du certificat CA Supabase
-const rawCaPath = process.env.DATABASE_SSL_CA_PATH
-  ?.trim()
-  .replace(/^["']|["']$/g, "");
-
-if (rawCaPath) {
-  if (existsSync(rawCaPath)) {
-    const customCa = readFileSync(rawCaPath, "utf8");
-
-    ssl.ca = [
-      ...tls.rootCertificates,
-      customCa
-    ];
-
-    console.log("[DB] Certificat CA personnalisé chargé.");
-  } else {
-    console.error(
-      "[DB] Certificat SSL introuvable :",
-      rawCaPath
-    );
-  }
-}
-
 // ======================================
-// URL DE CONNEXION
+// CONNEXION POSTGRESQL
 // ======================================
 
-const connectionString = process.env.DATABASE_URL
-  ?.trim();
+const connectionString = process.env.DATABASE_URL?.trim();
 
 if (!connectionString) {
-  console.error("[DB] DATABASE_URL est absente.");
+  throw new Error("DATABASE_URL manquante.");
 }
 
 // ======================================
-// POOL POSTGRESQL
+// POOL VERCEL / SUPABASE
 // ======================================
 
 const pool = new Pool({
   connectionString,
   ssl,
-  connectionTimeoutMillis: 10000,
-  idleTimeoutMillis: 30000,
-  max: 5,
+  max: 1,
+  connectionTimeoutMillis: 15000,
+  idleTimeoutMillis: 10000,
   keepAlive: true
 });
 
@@ -67,7 +53,6 @@ const pool = new Pool({
 export function formatDbError(error) {
   return {
     code: error?.code || error?.name || "UNKNOWN",
-
     message: error?.message || "",
 
     ...(Array.isArray(error?.errors)
@@ -93,18 +78,14 @@ export function formatDbError(error) {
 }
 
 // ======================================
-// GESTION DES ERREURS DU POOL
+// ERREURS DU POOL
 // ======================================
 
 pool.on("error", error => {
   console.error(
-    "[DB] Erreur du pool PostgreSQL:",
+    "[DB] Erreur PostgreSQL:",
     formatDbError(error)
   );
 });
-
-// ======================================
-// EXPORT
-// ======================================
 
 export default pool;
