@@ -1,25 +1,12 @@
 
+// db.js
+
 import { Pool } from "pg";
-import tls from "node:tls";
+import { existsSync, readFileSync } from "node:fs";
 import "./env.js";
 
 // ======================================
-// CONFIGURATION SSL SUPABASE
-// ======================================
-
-const caCertificate = process.env.DATABASE_SSL_CA?.trim();
-
-
-const ssl = {
-  rejectUnauthorized: true,
-  ca: [
-    ...tls.rootCertificates,
-    caCertificate
-  ]
-};
-
-// ======================================
-// CONNEXION POSTGRESQL
+// CONFIGURATION POSTGRESQL / SUPABASE
 // ======================================
 
 const connectionString = process.env.DATABASE_URL?.trim();
@@ -29,15 +16,46 @@ if (!connectionString) {
 }
 
 // ======================================
-// POOL VERCEL / SUPABASE
+// CONFIGURATION SSL
+// ======================================
+
+const caPath = process.env.DATABASE_SSL_CA_PATH
+  ?.trim()
+  .replace(/^["']|["']$/g, "");
+
+const caCertificate = process.env.DATABASE_SSL_CA?.trim();
+
+let ssl = {
+  rejectUnauthorized: true
+};
+
+// Priorité au certificat fourni par variable d'environnement
+if (caCertificate) {
+  ssl.ca = caCertificate;
+}
+
+// Sinon, chargement depuis un fichier local
+else if (caPath && existsSync(caPath)) {
+  ssl.ca = readFileSync(caPath, "utf8");
+}
+
+console.log(
+  "[DB] Configuration SSL :",
+  caCertificate || (caPath && existsSync(caPath))
+    ? "Certificat CA personnalisé chargé"
+    : "Certificats système utilisés"
+);
+
+// ======================================
+// POOL POSTGRESQL
 // ======================================
 
 const pool = new Pool({
   connectionString,
   ssl,
-  max: 1,
   connectionTimeoutMillis: 15000,
   idleTimeoutMillis: 10000,
+  max: 5,
   keepAlive: true
 });
 
@@ -73,12 +91,12 @@ export function formatDbError(error) {
 }
 
 // ======================================
-// ERREURS DU POOL
+// GESTION DES ERREURS DU POOL
 // ======================================
 
 pool.on("error", error => {
   console.error(
-    "[DB] Erreur PostgreSQL:",
+    "[DB] Erreur PostgreSQL :",
     formatDbError(error)
   );
 });
