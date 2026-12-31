@@ -68,3 +68,23 @@ test('sale rolls back when the sale-item trigger fails', async () => {
     assert.equal(calls[0], 'BEGIN');
     assert.equal(calls.at(-1), 'ROLLBACK');
 });
+
+test('sale rejects a product that does not belong to the selected store', async () => {
+    const calls = [];
+    const client = {
+        async query(sql) {
+            calls.push(sql);
+            if (sql.startsWith('SELECT id FROM stores')) return { rows: [{ id: 'store-a' }] };
+            if (sql.startsWith('SELECT DISTINCT')) return { rows: [] };
+            if (sql.startsWith('INSERT INTO sales')) return { rows: [{ id: 'sale-id' }] };
+            if (sql.startsWith('SELECT reference_cost FROM products')) return { rows: [] };
+            return { rows: [] };
+        }
+    };
+
+    await assert.rejects(persistSale(client, {
+        store_id: 'store-a',
+        items: [{ product_id: 'product-from-store-b', quantity: 1, unit_price: 10 }]
+    }), error => error.code === 'RESOURCE_FORBIDDEN');
+    assert.equal(calls.at(-1), 'ROLLBACK');
+});

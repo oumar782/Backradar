@@ -26,7 +26,10 @@ const checkDemoAccess = async (req, res, next) => {
             `SELECT store_id, expires_at FROM demo_device_sessions WHERE token_hash = $1 AND expires_at > NOW()`,
             [hashIdentifier(token)]
         );
-        if (!result.rows[0]) return res.status(403).json({ success: false, message: "Session de démonstration expirée ou invalide." });
+        if (!result.rows[0]) {
+            console.warn('Accès démo refusé:', { ip: req.ip, action: `${req.method} ${req.originalUrl}` });
+            return res.status(403).json({ success: false, message: 'Accès non autorisé à cette ressource.' });
+        }
         req.demoSession = result.rows[0];
         next();
     } catch (error) {
@@ -196,7 +199,8 @@ router.post('/stock-movements', checkDemoAccess, async (req, res) => {
         );
         if (!product.rows[0]) {
             await client.query('ROLLBACK');
-            return res.status(404).json({ success: false, message: 'Produit introuvable dans ce magasin de démo.' });
+            console.warn('Accès démo refusé:', { store_id: req.demoSession.store_id, ip: req.ip, action: `${req.method} ${req.originalUrl}` });
+            return res.status(403).json({ success: false, message: 'Accès non autorisé à cette ressource.' });
         }
         if (String(product.rows[0].product_type).toLowerCase() === 'service' || !product.rows[0].tracks_stock) {
             await client.query('ROLLBACK');
@@ -213,7 +217,8 @@ router.post('/stock-movements', checkDemoAccess, async (req, res) => {
         res.status(201).json({ success: true, data: result.rows[0] });
     } catch (error) {
         await client.query('ROLLBACK');
-        res.status(500).json({ success: false, message: error.message });
+        console.error('Erreur mouvement de stock démo:', error);
+        res.status(500).json({ success: false, message: 'Erreur interne du serveur.' });
     } finally {
         client.release();
     }
@@ -226,11 +231,17 @@ router.post('/sales', checkDemoAccess, async (req, res) => {
         const sale = await persistSale(client, { store_id: req.demoSession.store_id, sale_reference, status, currency, items });
         res.status(201).json({ success: true, data: sale });
     } catch (error) {
-        const status = error.code === 'INVALID_SALE_ITEMS' ? 400
+        const status = error.code === 'RESOURCE_FORBIDDEN' ? 403
+            : error.code === 'INVALID_SALE_ITEMS' ? 400
             : error.code === 'MISSING_PRODUCT_COST' ? 422
             : ['MIXED_CURRENCY', 'CURRENCY_MISMATCH'].includes(error.code) ? 409 : 500;
-        res.status(status)
-            .json({ success: false, code: error.code, error: error.message });
+        if (status === 500) console.error('Erreur création vente démo:', error);
+        res.status(status).json({
+            success: false,
+            ...(status !== 500 && status === 403 && { error: 'Accès non autorisé à cette ressource.' }),
+            ...(status !== 500 && status !== 403 && { code: error.code, error: error.message }),
+            ...(status === 500 && { message: 'Erreur interne du serveur.' })
+        });
     } finally {
         client.release();
     }
@@ -318,13 +329,13 @@ router.get('/analytics/complete', checkDemoAccess, async (req, res) => {
                     SUM(si.discount_amount) as total_discounts,
                     SUM(si.tax_rate * si.quantity * si.unit_price / 100) as total_taxes
                 FROM sales s
-                JOIN sale_items si ON s.id = si.sale_id
+                JOIN sale_items si ON s.id = si.sale_id AND si.store_id = s.store_id
                 WHERE s.store_id = $1 AND s.status = 'completed'
             ),
             cost_data AS (
                 SELECT SUM(si.quantity * COALESCE(si.unit_cost, p.reference_cost)) as total_cost
                 FROM sale_items si
-                JOIN products p ON si.product_id = p.id AND p.store_id = $1
+                JOIN products p ON si.product_id = p.id AND p.store_id = si.store_id AND p.store_id = $1
                 JOIN sales s ON s.id = si.sale_id AND s.store_id = $1 AND s.status = 'completed'
             )
             SELECT 
@@ -441,8 +452,8 @@ router.get('/analytics/complete', checkDemoAccess, async (req, res) => {
                 ROUND(AVG(si.quantity * si.unit_price)::numeric, 2) as avg_ticket,
                 ROUND(SUM(si.quantity * si.unit_price) / NULLIF(COUNT(DISTINCT s.id), 0)::numeric, 2) as revenue_per_transaction
             FROM sales s
-            JOIN sale_items si ON s.id = si.sale_id
-            JOIN products p ON si.product_id = p.id
+            JOIN sale_items si ON s.id = si.sale_id AND si.store_id = s.store_id
+            JOIN products p ON si.product_id = p.id AND p.store_id = si.store_id
             JOIN stores st ON s.store_id = st.id
             WHERE s.store_id = $1 AND s.status = 'completed'
             GROUP BY st.id, st.name
@@ -475,8 +486,8 @@ router.get('/analytics/complete', checkDemoAccess, async (req, res) => {
                     SUM(si.quantity * si.unit_price) as revenue,
                     SUM(si.quantity * COALESCE(si.unit_cost, p.reference_cost)) as cost
                 FROM sales s
-                JOIN sale_items si ON s.id = si.sale_id
-                JOIN products p ON si.product_id = p.id
+                JOIN sale_items si ON s.id = si.sale_id AND si.store_id = s.store_id
+                JOIN products p ON si.product_id = p.id AND p.store_id = si.store_id
                 WHERE s.store_id = $1 AND s.status = 'completed'
                 GROUP BY month
             )
@@ -534,7 +545,7 @@ router.get('/analytics/complete', checkDemoAccess, async (req, res) => {
                     s.sold_at,
                     SUM(si.quantity * si.unit_price) as transaction_value
                 FROM sales s
-                JOIN sale_items si ON s.id = si.sale_id
+                JOIN sale_items si ON s.id = si.sale_id AND si.store_id = s.store_id
                 WHERE s.store_id = $1 AND s.status = 'completed'
                 GROUP BY s.id, s.sold_at
             )
@@ -687,8 +698,8 @@ router.get('/analytics/complete', checkDemoAccess, async (req, res) => {
                     SUM(si.quantity * COALESCE(si.unit_cost, p.reference_cost)) as cost,
                     COUNT(DISTINCT s.id) as nb_transactions
                 FROM sales s
-                JOIN sale_items si ON s.id = si.sale_id
-                JOIN products p ON si.product_id = p.id
+                JOIN sale_items si ON s.id = si.sale_id AND si.store_id = s.store_id
+                JOIN products p ON si.product_id = p.id AND p.store_id = si.store_id
                 WHERE s.store_id = $1 AND s.status = 'completed'
                 GROUP BY month
             )
@@ -740,7 +751,7 @@ router.get('/analytics/complete', checkDemoAccess, async (req, res) => {
                 SUM(si.quantity * si.unit_price) as revenue,
                 ROUND(AVG(si.quantity * si.unit_price)::numeric, 2) as avg_ticket
             FROM sales s
-            JOIN sale_items si ON s.id = si.sale_id
+            JOIN sale_items si ON s.id = si.sale_id AND si.store_id = s.store_id
             WHERE s.store_id = $1 AND s.status = 'completed'
             GROUP BY day_name, day_number
             ORDER BY revenue DESC
@@ -758,8 +769,8 @@ router.get('/analytics/complete', checkDemoAccess, async (req, res) => {
                 SUM(si.quantity * si.unit_price) - SUM(si.quantity * COALESCE(si.unit_cost, p.reference_cost)) as profit,
                 ROUND(((SUM(si.quantity * si.unit_price) - SUM(si.quantity * COALESCE(si.unit_cost, p.reference_cost))) / NULLIF(SUM(si.quantity * si.unit_price), 0) * 100)::numeric, 2) as margin_pct
             FROM sales s
-            JOIN sale_items si ON s.id = si.sale_id
-            JOIN products p ON si.product_id = p.id
+            JOIN sale_items si ON s.id = si.sale_id AND si.store_id = s.store_id
+            JOIN products p ON si.product_id = p.id AND p.store_id = si.store_id
             WHERE s.store_id = $1 AND s.status = 'completed'
             GROUP BY hour
             ORDER BY hour
@@ -848,8 +859,8 @@ router.get('/analytics/complete', checkDemoAccess, async (req, res) => {
                 SUM(si.quantity * si.unit_price) - SUM(si.quantity * COALESCE(si.unit_cost, p.reference_cost)) as profit,
                 ROUND(AVG(si.quantity * si.unit_price)::numeric, 2) as avg_ticket
             FROM sales s
-            JOIN sale_items si ON s.id = si.sale_id
-            JOIN products p ON si.product_id = p.id
+            JOIN sale_items si ON s.id = si.sale_id AND si.store_id = s.store_id
+            JOIN products p ON si.product_id = p.id AND p.store_id = si.store_id
             WHERE s.store_id = $1 AND s.status = 'completed'
             GROUP BY season
             ORDER BY revenue DESC
@@ -1238,8 +1249,7 @@ router.get('/analytics/complete', checkDemoAccess, async (req, res) => {
         console.error('Erreur Analytics:', error);
         res.status(500).json({ 
             success: false, 
-            message: "Erreur lors de l'analyse des données.", 
-            error: error.message 
+            message: "Erreur lors de l'analyse des données."
         });
     }
 });

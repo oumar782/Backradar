@@ -1,0 +1,219 @@
+{
+  "info": {
+    "name": "Mon Radar - parcours API disponible",
+    "description": "Parcours Postman des routes actuellement implémentées. À utiliser sur localhost ou staging après configuration Supabase et application de la migration. Les services non implémentés ne sont pas inclus.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [{ "key": "token", "value": "{{accessToken}}", "type": "string" }]
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:5000" },
+    { "key": "accessToken", "value": "" },
+    { "key": "refreshToken", "value": "" },
+    { "key": "commerceId", "value": "" },
+    { "key": "productId", "value": "" },
+    { "key": "clientId", "value": "" },
+    { "key": "supplierId", "value": "" },
+    { "key": "saleId", "value": "" },
+    { "key": "paidSaleId", "value": "" },
+    { "key": "expenseId", "value": "" },
+    { "key": "chargeId", "value": "" },
+    { "key": "campaignId", "value": "" },
+    { "key": "goalId", "value": "" },
+    { "key": "alertId", "value": "" },
+    { "key": "period", "value": "2026-12-01" },
+    { "key": "paymentDate", "value": "2026-12-02" }
+  ],
+  "item": [
+    {
+      "name": "0 - Vérification serveur",
+      "item": [
+        {
+          "name": "Health check",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/health" }
+        }
+      ]
+    },
+    {
+      "name": "1 - Compte et session",
+      "item": [
+        {
+          "name": "1.1 Créer un compte",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/v1/auth/signup",
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{email}}\",\n  \"password\": \"{{password}}\",\n  \"prenom\": \"Test\",\n  \"nom\": \"Mon Radar\"\n}", "options": { "raw": { "language": "json" } } }
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["if (pm.response.code === 201) {", "  const body = pm.response.json();", "  if (body.session?.access_token) pm.collectionVariables.set('accessToken', body.session.access_token);", "  if (body.session?.refresh_token) pm.collectionVariables.set('refreshToken', body.session.refresh_token);", "}"] } }]
+        },
+        {
+          "name": "1.2 Connexion",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/v1/auth/login",
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{email}}\",\n  \"password\": \"{{password}}\"\n}", "options": { "raw": { "language": "json" } } }
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Connexion réussie', () => pm.response.to.have.status(200));", "const session = pm.response.json().session;", "pm.collectionVariables.set('accessToken', session.access_token);", "pm.collectionVariables.set('refreshToken', session.refresh_token);"] } }]
+        },
+        {
+          "name": "1.3 Profil (initialise le profil applicatif)",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/v1/auth/profile" }
+        },
+        {
+          "name": "1.4 Rafraîchir la session",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/v1/auth/refresh",
+            "body": { "mode": "raw", "raw": "{\n  \"refresh_token\": \"{{refreshToken}}\"\n}", "options": { "raw": { "language": "json" } } }
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["if (pm.response.code === 200) {", "  const session = pm.response.json().session;", "  pm.collectionVariables.set('accessToken', session.access_token);", "  pm.collectionVariables.set('refreshToken', session.refresh_token);", "}"] } }]
+        },
+        {
+          "name": "1.5 Demander réinitialisation mot de passe",
+          "request": { "auth": { "type": "noauth" }, "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": "{{baseUrl}}/api/v1/auth/password/forgot", "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{email}}\"\n}", "options": { "raw": { "language": "json" } } } }
+        },
+        {
+          "name": "1.6 Vérifier OTP email/téléphone",
+          "request": { "auth": { "type": "noauth" }, "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": "{{baseUrl}}/api/v1/auth/verify", "body": { "mode": "raw", "raw": "{\n  \"token_hash\": \"{{tokenHash}}\",\n  \"type\": \"signup\"\n}", "options": { "raw": { "language": "json" } } } },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["const session = pm.response.json().session;", "if (session?.access_token) pm.collectionVariables.set('accessToken', session.access_token);", "if (session?.refresh_token) pm.collectionVariables.set('refreshToken', session.refresh_token);"] } }]
+        },
+        {
+          "name": "1.7 Modifier profil",
+          "request": { "method": "PATCH", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": "{{baseUrl}}/api/v1/auth/profile", "body": { "mode": "raw", "raw": "{\n  \"prenom\": \"Nouveau prénom\",\n  \"nom\": \"Nouveau nom\",\n  \"telephone\": \"+212600000000\"\n}", "options": { "raw": { "language": "json" } } } }
+        },
+        {
+          "name": "1.8 Modifier mot de passe",
+          "request": { "method": "PUT", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": "{{baseUrl}}/api/v1/auth/password", "body": { "mode": "raw", "raw": "{\n  \"password\": \"{{newPassword}}\"\n}", "options": { "raw": { "language": "json" } } } }
+        },
+        {
+          "name": "1.9 Déconnexion globale (à lancer en dernier)",
+          "request": { "method": "POST", "url": "{{baseUrl}}/api/v1/auth/logout" }
+        }
+      ]
+    },
+    {
+      "name": "2 - Commerce",
+      "item": [
+        { "name": "2.1 Lister mes commerces", "request": { "method": "GET", "url": "{{baseUrl}}/api/v1/commerces" } },
+        {
+          "name": "2.2 Créer commerce",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": "{{baseUrl}}/api/v1/commerces", "body": { "mode": "raw", "raw": "{\n  \"nom\": \"Commerce Postman\",\n  \"slug\": \"commerce-{{$guid}}\",\n  \"secteur\": \"Commerce\",\n  \"type_commerce\": \"detail\",\n  \"ville\": \"Casablanca\",\n  \"pays\": \"Maroc\",\n  \"devise\": \"MAD\",\n  \"fuseau_horaire\": \"Africa/Casablanca\"\n}", "options": { "raw": { "language": "json" } } } },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Commerce créé', () => pm.response.to.have.status(201));", "pm.collectionVariables.set('commerceId', String(pm.response.json().data.id));"] } }]
+        },
+        { "name": "2.3 Lire commerce", "request": { "method": "GET", "url": "{{baseUrl}}/api/v1/commerces/{{commerceId}}" } },
+        { "name": "2.4 Modifier commerce", "request": { "method": "PATCH", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": "{{baseUrl}}/api/v1/commerces/{{commerceId}}", "body": { "mode": "raw", "raw": "{\n  \"nom\": \"Commerce Postman modifié\",\n  \"devise\": \"MAD\"\n}", "options": { "raw": { "language": "json" } } } } }
+      ]
+    },
+    {
+      "name": "3 - Fournisseurs et produits",
+      "item": [
+        {
+          "name": "3.1 Créer fournisseur",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": "{{baseUrl}}/api/v1/commerces/{{commerceId}}/fournisseurs", "body": { "mode": "raw", "raw": "{\n  \"nom\": \"Fournisseur Postman\",\n  \"email\": \"fournisseur@example.test\",\n  \"delai_livraison_jours\": 3\n}", "options": { "raw": { "language": "json" } } } },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["if (pm.response.code === 201) pm.collectionVariables.set('supplierId', String(pm.response.json().data.id));"] } }]
+        },
+        { "name": "3.2 Lister fournisseurs", "request": { "method": "GET", "url": "{{baseUrl}}/api/v1/commerces/{{commerceId}}/fournisseurs?page=1&limit=50&search=Fournisseur" } },
+        {
+          "name": "3.3 Créer produit (sans stock initial)",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": "{{baseUrl}}/api/v1/commerces/{{commerceId}}/produits", "body": { "mode": "raw", "raw": "{\n  \"nom\": \"Produit Postman\",\n  \"reference_produit\": \"POST-{{$guid}}\",\n  \"categorie\": \"Test\",\n  \"fournisseur_id\": \"{{supplierId}}\",\n  \"seuil_alerte\": 2,\n  \"prix_vente\": 50,\n  \"prix_achat\": 20,\n  \"taux_tva\": 20,\n  \"type_produit\": \"produit\",\n  \"suit_stock\": true\n}", "options": { "raw": { "language": "json" } } } },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Produit créé', () => pm.response.to.have.status(201));", "pm.collectionVariables.set('productId', String(pm.response.json().data.id));"] } }]
+        },
+        { "name": "3.4 Lister/rechercher produits", "request": { "method": "GET", "url": "{{baseUrl}}/api/v1/commerces/{{commerceId}}/produits?page=1&limit=50&search=Produit" } },
+        { "name": "3.5 Lire produit", "request": { "method": "GET", "url": "{{baseUrl}}/api/v1/commerces/{{commerceId}}/produits/{{productId}}" } },
+        { "name": "3.6 Modifier produit", "request": { "method": "PATCH", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": "{{baseUrl}}/api/v1/commerces/{{commerceId}}/produits/{{productId}}", "body": { "mode": "raw", "raw": "{\n  \"seuil_alerte\": 4,\n  \"emplacement\": \"A1\"\n}", "options": { "raw": { "language": "json" } } } } }
+      ]
+    },
+    {
+      "name": "4 - Stock",
+      "item": [
+        {
+          "name": "4.1 Entrée de stock (à faire avant vente payée)",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": "{{baseUrl}}/api/v1/commerces/{{commerceId}}/mouvements-stock", "body": { "mode": "raw", "raw": "{\n  \"produit_id\": \"{{productId}}\",\n  \"type_mouvement\": \"entree\",\n  \"quantite\": 10,\n  \"motif\": \"Réception initiale Postman\"\n}", "options": { "raw": { "language": "json" } } } }
+        },
+        { "name": "4.2 Historique mouvements", "request": { "method": "GET", "url": "{{baseUrl}}/api/v1/commerces/{{commerceId}}/mouvements-stock?page=1&limit=50" } },
+        {
+          "name": "4.3 Ajuster stock (-1)",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": "{{baseUrl}}/api/v1/commerces/{{commerceId}}/mouvements-stock", "body": { "mode": "raw", "raw": "{\n  \"produit_id\": \"{{productId}}\",\n  \"type_mouvement\": \"sortie\",\n  \"quantite\": -1,\n  \"motif\": \"Test de sortie Postman\"\n}", "options": { "raw": { "language": "json" } } } }
+        }
+      ]
+    },
+    {
+      "name": "5 - Clients et ventes",
+      "item": [
+        {
+          "name": "5.1 Créer client",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": "{{baseUrl}}/api/v1/commerces/{{commerceId}}/clients", "body": { "mode": "raw", "raw": "{\n  \"prenom\": \"Client\",\n  \"nom\": \"Postman\",\n  \"email\": \"client-{{$guid}}@example.test\",\n  \"consentement_whatsapp\": false,\n  \"consentement_sms\": false,\n  \"consentement_email\": false\n}", "options": { "raw": { "language": "json" } } } },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["if (pm.response.code === 201) pm.collectionVariables.set('clientId', String(pm.response.json().data.id));"] } }]
+        },
+        { "name": "5.2 Lister clients", "request": { "method": "GET", "url": "{{baseUrl}}/api/v1/commerces/{{commerceId}}/clients?page=1&limit=50&search=Postman" } },
+        { "name": "5.2a Lire client créé", "request": { "method": "GET", "url": "{{baseUrl}}/api/v1/commerces/{{commerceId}}/clients/{{clientId}}" } },
+        { "name": "5.2b Modifier client", "request": { "method": "PATCH", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": "{{baseUrl}}/api/v1/commerces/{{commerceId}}/clients/{{clientId}}", "body": { "mode": "raw", "raw": "{\n  \"telephone\": \"+212600000001\"\n}", "options": { "raw": { "language": "json" } } } } },
+        {
+          "name": "5.3 Créer vente en attente (ne déduit pas le stock)",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": "{{baseUrl}}/api/v1/commerces/{{commerceId}}/ventes", "body": { "mode": "raw", "raw": "{\n  \"client_id\": \"{{clientId}}\",\n  \"reference_vente\": \"ATT-{{$guid}}\",\n  \"canal\": \"boutique\",\n  \"statut\": \"en_attente\",\n  \"remise\": 0,\n  \"frais_livraison\": 0,\n  \"lignes\": [{ \"produit_id\": \"{{productId}}\", \"quantite\": 1, \"remise_ligne\": 0 }]\n}", "options": { "raw": { "language": "json" } } } },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["if (pm.response.code === 201) pm.collectionVariables.set('saleId', String(pm.response.json().data.id));"] } }]
+        },
+        {
+          "name": "5.4 Créer vente payée (déduit le stock atomiquement)",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": "{{baseUrl}}/api/v1/commerces/{{commerceId}}/ventes", "body": { "mode": "raw", "raw": "{\n  \"client_id\": \"{{clientId}}\",\n  \"reference_vente\": \"PAY-{{$guid}}\",\n  \"canal\": \"boutique\",\n  \"statut\": \"payee\",\n  \"remise\": 0,\n  \"frais_livraison\": 0,\n  \"lignes\": [{ \"produit_id\": \"{{productId}}\", \"quantite\": 1, \"remise_ligne\": 0 }]\n}", "options": { "raw": { "language": "json" } } } },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["if (pm.response.code === 201) pm.collectionVariables.set('paidSaleId', String(pm.response.json().data.id));"] } }]
+        },
+        { "name": "5.5 Lister ventes", "request": { "method": "GET", "url": "{{baseUrl}}/api/v1/commerces/{{commerceId}}/ventes?page=1&limit=50" } },
+        { "name": "5.6 Annuler vente en attente (ne pas utiliser sur vente payée)", "request": { "method": "POST", "url": "{{baseUrl}}/api/v1/commerces/{{commerceId}}/ventes/{{saleId}}/annuler" } }
+      ]
+    },
+    {
+      "name": "6 - Finances",
+      "item": [
+        {
+          "name": "6.1 Créer dépense",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": "{{baseUrl}}/api/v1/commerces/{{commerceId}}/depenses", "body": { "mode": "raw", "raw": "{\n  \"reference_depense\": \"DEP-{{$guid}}\",\n  \"libelle\": \"Frais Postman\",\n  \"categorie\": \"autre\",\n  \"montant\": 25,\n  \"type\": \"variable\",\n  \"date_depense\": \"{{paymentDate}}\",\n  \"statut\": \"normal\"\n}", "options": { "raw": { "language": "json" } } } },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["if (pm.response.code === 201) pm.collectionVariables.set('expenseId', String(pm.response.json().data.id));"] } }]
+        },
+        { "name": "6.2 Lister dépenses", "request": { "method": "GET", "url": "{{baseUrl}}/api/v1/commerces/{{commerceId}}/depenses?page=1&limit=50&search=Postman" } },
+        { "name": "6.2a Lire dépense créée", "request": { "method": "GET", "url": "{{baseUrl}}/api/v1/commerces/{{commerceId}}/depenses/{{expenseId}}" } },
+        { "name": "6.2b Modifier dépense", "request": { "method": "PATCH", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": "{{baseUrl}}/api/v1/commerces/{{commerceId}}/depenses/{{expenseId}}", "body": { "mode": "raw", "raw": "{\n  \"commentaire\": \"Dépense vérifiée avec Postman\"\n}", "options": { "raw": { "language": "json" } } } } },
+        {
+          "name": "6.3 Créer charge récurrente",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": "{{baseUrl}}/api/v1/commerces/{{commerceId}}/charges", "body": { "mode": "raw", "raw": "{\n  \"reference_charge\": \"CH-{{$guid}}\",\n  \"libelle\": \"Abonnement Postman\",\n  \"categorie\": \"abonnement\",\n  \"montant\": 100,\n  \"type\": \"fixe\",\n  \"frequence\": \"mensuel\",\n  \"date_debut\": \"{{period}}\",\n  \"prochaine_echeance\": \"{{period}}\",\n  \"statut\": \"active\"\n}", "options": { "raw": { "language": "json" } } } },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["if (pm.response.code === 201) pm.collectionVariables.set('chargeId', String(pm.response.json().data.id));"] } }]
+        },
+        { "name": "6.4 Lister charges", "request": { "method": "GET", "url": "{{baseUrl}}/api/v1/commerces/{{commerceId}}/charges?page=1&limit=50" } },
+        { "name": "6.4a Lire charge créée", "request": { "method": "GET", "url": "{{baseUrl}}/api/v1/commerces/{{commerceId}}/charges/{{chargeId}}" } },
+        { "name": "6.4b Modifier charge", "request": { "method": "PATCH", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": "{{baseUrl}}/api/v1/commerces/{{commerceId}}/charges/{{chargeId}}", "body": { "mode": "raw", "raw": "{\n  \"montant\": 125\n}", "options": { "raw": { "language": "json" } } } } },
+        { "name": "6.5 Payer charge (crée dépense et avance échéance)", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": "{{baseUrl}}/api/v1/commerces/{{commerceId}}/charges/{{chargeId}}/paiements", "body": { "mode": "raw", "raw": "{\n  \"periode\": \"{{period}}\",\n  \"date_paiement\": \"{{paymentDate}}\"\n}", "options": { "raw": { "language": "json" } } } } }
+      ]
+    },
+    {
+      "name": "7 - Marketing, objectifs et synthèse",
+      "item": [
+        {
+          "name": "7.1 Créer campagne",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": "{{baseUrl}}/api/v1/commerces/{{commerceId}}/campagnes", "body": { "mode": "raw", "raw": "{\n  \"nom\": \"Campagne Postman\",\n  \"canal\": \"facebook\",\n  \"budget\": 100,\n  \"date_debut\": \"{{period}}\",\n  \"date_fin\": \"{{paymentDate}}\",\n  \"objectif\": \"Notoriété\",\n  \"statut\": \"brouillon\"\n}", "options": { "raw": { "language": "json" } } } },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["if (pm.response.code === 201) pm.collectionVariables.set('campaignId', String(pm.response.json().data.id));"] } }]
+        },
+        { "name": "7.2 Lister campagnes", "request": { "method": "GET", "url": "{{baseUrl}}/api/v1/commerces/{{commerceId}}/campagnes?page=1&limit=50" } },
+        { "name": "7.2a Lire campagne créée", "request": { "method": "GET", "url": "{{baseUrl}}/api/v1/commerces/{{commerceId}}/campagnes/{{campaignId}}" } },
+        { "name": "7.2b Modifier campagne", "request": { "method": "PATCH", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": "{{baseUrl}}/api/v1/commerces/{{commerceId}}/campagnes/{{campaignId}}", "body": { "mode": "raw", "raw": "{\n  \"budget\": 120\n}", "options": { "raw": { "language": "json" } } } } },
+        {
+          "name": "7.3 Créer objectif",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": "{{baseUrl}}/api/v1/commerces/{{commerceId}}/objectifs", "body": { "mode": "raw", "raw": "{\n  \"titre\": \"CA mensuel Postman\",\n  \"type_objectif\": \"chiffre_affaires\",\n  \"valeur_cible\": 10000,\n  \"date_debut\": \"{{period}}\",\n  \"date_fin\": \"{{paymentDate}}\",\n  \"statut\": \"en_cours\"\n}", "options": { "raw": { "language": "json" } } } },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["if (pm.response.code === 201) pm.collectionVariables.set('goalId', String(pm.response.json().data.id));"] } }]
+        },
+        { "name": "7.3a Lire objectif créé", "request": { "method": "GET", "url": "{{baseUrl}}/api/v1/commerces/{{commerceId}}/objectifs/{{goalId}}" } },
+        { "name": "7.3b Modifier objectif", "request": { "method": "PATCH", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": "{{baseUrl}}/api/v1/commerces/{{commerceId}}/objectifs/{{goalId}}", "body": { "mode": "raw", "raw": "{\n  \"valeur_cible\": 12000\n}", "options": { "raw": { "language": "json" } } } } },
+        { "name": "7.4 Lister alertes", "request": { "method": "GET", "url": "{{baseUrl}}/api/v1/commerces/{{commerceId}}/alertes?page=1&limit=50" }, "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["const alerts = pm.response.json().data || [];", "if (alerts.length) pm.collectionVariables.set('alertId', String(alerts[0].id));", "else console.warn('Aucune alerte existante; le PATCH alerte est à ignorer.');"] } }] },
+        { "name": "7.5 Marquer alerte vue (renseigner alertId)", "request": { "method": "PATCH", "header": [{ "key": "Content-Type", "value": "application/json" }], "url": "{{baseUrl}}/api/v1/commerces/{{commerceId}}/alertes/{{alertId}}", "body": { "mode": "raw", "raw": "{\n  \"statut\": \"vue\"\n}", "options": { "raw": { "language": "json" } } } }, "description": "Utilise l’identifiant d’une alerte existante dans alertId." },
+        { "name": "7.6 Dashboard", "request": { "method": "GET", "url": "{{baseUrl}}/api/v1/commerces/{{commerceId}}/dashboard" } }
+      ]
+    }
+  ]
+}

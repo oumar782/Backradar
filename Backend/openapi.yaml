@@ -1,0 +1,526 @@
+openapi: 3.1.0
+info:
+  title: Mon Radar API
+  version: 1.0.0
+  description: >-
+    Sous-ensemble documenté des routes implémentées. Le catalogue
+    API_IMPLEMENTATION.md contient la liste courante des routes; les domaines
+    WhatsApp, rapports, imports et analyses complètes restent absents.
+servers:
+  - url: https://api.monradar.app
+    description: Domaine cible non vérifié; configurer le domaine réellement déployé.
+  - url: http://localhost:5000
+    description: Développement local
+security:
+  - bearerAuth: []
+paths:
+  /api/v1/auth/signup:
+    post:
+      operationId: signUp
+      security: []
+      summary: Créer un compte Supabase Auth
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SignUp'
+      responses:
+        '201':
+          description: Compte créé; session éventuellement absente jusqu'à la confirmation email.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResult'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '502': { $ref: '#/components/responses/AuthUnavailable' }
+  /api/v1/auth/login:
+    post:
+      operationId: signIn
+      security: []
+      summary: Connexion par email et mot de passe via Supabase Auth
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Login'
+      responses:
+        '200':
+          description: Session Supabase
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResult'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '502': { $ref: '#/components/responses/AuthUnavailable' }
+  /api/v1/auth/refresh:
+    post:
+      operationId: refreshSession
+      security: []
+      summary: Rafraîchir une session Supabase
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [refresh_token]
+              properties:
+                refresh_token: { type: string, minLength: 20, maxLength: 4096 }
+      responses:
+        '200': { description: Nouvelle session, content: { application/json: { schema: { $ref: '#/components/schemas/AuthResult' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '502': { $ref: '#/components/responses/AuthUnavailable' }
+  /api/v1/auth/password/forgot:
+    post:
+      operationId: requestPasswordReset
+      security: []
+      summary: Demander un lien de réinitialisation
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [email]
+              properties:
+                email: { type: string, format: email, maxLength: 255 }
+      responses:
+        '202': { description: Réponse générique anti-énumération }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '502': { $ref: '#/components/responses/AuthUnavailable' }
+  /api/v1/auth/verify:
+    post:
+      operationId: verifyAuthOtp
+      security: []
+      summary: Vérifier un OTP email ou téléphone
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [token_hash, type]
+              properties:
+                token_hash: { type: string, minLength: 20, maxLength: 4096 }
+                type: { type: string, enum: [signup, recovery, email, email_change, sms, phone_change] }
+      responses:
+        '200': { description: Vérification réussie, session éventuellement retournée }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '502': { $ref: '#/components/responses/AuthUnavailable' }
+  /api/v1/auth/logout:
+    post:
+      operationId: signOut
+      summary: Révoquer les sessions Supabase de l’utilisateur
+      responses:
+        '204': { description: Déconnexion effectuée }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '502': { $ref: '#/components/responses/AuthUnavailable' }
+  /api/v1/auth/profile:
+    get:
+      operationId: getProfile
+      summary: Lire ou initialiser le profil lié au subject signé
+      responses:
+        '200': { description: Profil applicatif }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    patch:
+      operationId: updateProfile
+      summary: Modifier les champs publics du profil
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                prenom: { type: string, minLength: 1, maxLength: 100 }
+                nom: { type: string, minLength: 1, maxLength: 100 }
+                telephone: { type: [string, 'null'], maxLength: 30 }
+      responses:
+        '200': { description: Profil modifié }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    put:
+      operationId: updatePassword
+      summary: Modifier le mot de passe via Supabase Auth
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [password]
+              properties:
+                password: { type: string, minLength: 12, maxLength: 128 }
+      responses:
+        '200': { description: Mot de passe modifié }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /api/v1/commerces:
+    get:
+      operationId: listCommerces
+      summary: Lister les commerces dont l’utilisateur est propriétaire ou membre actif
+      responses:
+        '200': { description: Commerces accessibles avec rôle réel }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    post:
+      operationId: createCommerce
+      summary: Créer un commerce et son adhésion propriétaire dans une transaction
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateCommerce'
+      responses:
+        '201': { description: Commerce créé }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/v1/commerces/{commerceId}:
+    parameters:
+      - $ref: '#/components/parameters/CommerceId'
+    get:
+      operationId: getCommerce
+      summary: Lire un commerce après validation d’appartenance et rôle
+      responses:
+        '200': { description: Commerce et rôle effectif }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    patch:
+      operationId: updateCommerce
+      summary: Modifier les paramètres accessibles au propriétaire
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateCommerce'
+      responses:
+        '200': { description: Commerce modifié }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api/v1/commerces/{commerceId}/produits:
+    parameters:
+      - $ref: '#/components/parameters/CommerceId'
+      - $ref: '#/components/parameters/Page'
+      - $ref: '#/components/parameters/Limit'
+      - name: search
+        in: query
+        schema: { type: string, maxLength: 100 }
+    get:
+      operationId: listProducts
+      summary: Lister les produits avec pagination tenant-scopée
+      responses:
+        '200': { description: Page de produits }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      operationId: createProduct
+      summary: Créer un produit
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateProduct'
+      responses:
+        '201': { description: Produit créé }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/v1/commerces/{commerceId}/produits/{productId}:
+    parameters:
+      - $ref: '#/components/parameters/CommerceId'
+      - name: productId
+        in: path
+        required: true
+        schema: { type: string, pattern: '^[1-9][0-9]{0,17}$' }
+    get:
+      operationId: getProduct
+      summary: Lire un produit du commerce actif
+      responses:
+        '200': { description: Produit }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    patch:
+      operationId: updateProduct
+      summary: Modifier un produit
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateProduct'
+      responses:
+        '200': { description: Produit modifié }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api/v1/commerces/{commerceId}/mouvements-stock:
+    parameters:
+      - $ref: '#/components/parameters/CommerceId'
+      - $ref: '#/components/parameters/Page'
+      - $ref: '#/components/parameters/Limit'
+    get:
+      operationId: listStockMovements
+      summary: Lister les mouvements immuables d’un commerce
+      responses:
+        '200': { description: Page de mouvements }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      operationId: addStockMovement
+      summary: Ajouter/retirer/ajuster le stock par RPC avec verrouillage
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StockMovement'
+      responses:
+        '201': { description: Mouvement créé }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+  /api/v1/commerces/{commerceId}/ventes:
+    parameters:
+      - $ref: '#/components/parameters/CommerceId'
+      - $ref: '#/components/parameters/Page'
+      - $ref: '#/components/parameters/Limit'
+    get:
+      operationId: listSales
+      summary: Lister les ventes et lignes du commerce actif
+      responses:
+        '200': { description: Page de ventes }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      operationId: createSale
+      summary: Créer une vente transactionnelle, prix et coûts relus depuis la base
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateSale'
+      responses:
+        '201': { description: Vente créée }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+  /api/v1/commerces/{commerceId}/ventes/{saleId}/annuler:
+    parameters:
+      - $ref: '#/components/parameters/CommerceId'
+      - name: saleId
+        in: path
+        required: true
+        schema: { type: string, pattern: '^[1-9][0-9]{0,18}$' }
+    post:
+      operationId: cancelSale
+      summary: Annuler une vente en attente ou confirmée; une vente encaissée est refusée
+      responses:
+        '200': { description: Annulation effectuée; idempotente }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Access token Supabase Auth; signature, issuer, audience et expiration vérifiés.
+  parameters:
+    CommerceId:
+      name: commerceId
+      in: path
+      required: true
+      schema: { type: string, pattern: '^[1-9][0-9]{0,18}$' }
+    Page:
+      name: page
+      in: query
+      schema: { type: integer, minimum: 1, default: 1 }
+    Limit:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+  schemas:
+    SignUp:
+      type: object
+      additionalProperties: false
+      required: [email, password, prenom, nom]
+      properties:
+        email: { type: string, format: email, maxLength: 255 }
+        password: { type: string, minLength: 12, maxLength: 128 }
+        prenom: { type: string, minLength: 1, maxLength: 100 }
+        nom: { type: string, minLength: 1, maxLength: 100 }
+    Login:
+      type: object
+      additionalProperties: false
+      required: [email, password]
+      properties:
+        email: { type: string, format: email, maxLength: 255 }
+        password: { type: string, minLength: 1, maxLength: 128 }
+    AuthResult:
+      type: object
+      properties:
+        success: { type: boolean }
+        user:
+          type: object
+          properties:
+            id: { type: string, format: uuid }
+            email: { type: string, format: email }
+        session: { type: [object, 'null'], additionalProperties: true }
+    CreateCommerce:
+      type: object
+      additionalProperties: false
+      required: [nom, slug]
+      properties:
+        nom: { type: string, minLength: 1, maxLength: 255 }
+        slug: { type: string, pattern: '^[a-z0-9]+(?:-[a-z0-9]+)*$', maxLength: 255 }
+        secteur: { type: [string, 'null'], maxLength: 100 }
+        type_commerce: { type: [string, 'null'], maxLength: 50 }
+        ville: { type: [string, 'null'], maxLength: 100 }
+        pays: { type: string, maxLength: 100, default: Maroc }
+        devise: { type: string, pattern: '^[A-Z]{3}$', default: MAD }
+        fuseau_horaire: { type: string, maxLength: 64, default: Africa/Casablanca }
+    UpdateCommerce:
+      type: object
+      additionalProperties: false
+      properties:
+        nom: { type: string, minLength: 1, maxLength: 255 }
+        secteur: { type: [string, 'null'], maxLength: 100 }
+        type_commerce: { type: [string, 'null'], maxLength: 50 }
+        ville: { type: [string, 'null'], maxLength: 100 }
+        pays: { type: [string, 'null'], maxLength: 100 }
+        devise: { type: string, pattern: '^[A-Z]{3}$' }
+        fuseau_horaire: { type: string, maxLength: 64 }
+    CreateProduct:
+      type: object
+      additionalProperties: false
+      required: [nom, reference_produit]
+      properties:
+        nom: { type: string, minLength: 1, maxLength: 255 }
+        reference_produit: { type: string, minLength: 1, maxLength: 100 }
+        code_barres: { type: [string, 'null'], maxLength: 100 }
+        categorie: { type: [string, 'null'], maxLength: 100 }
+        fournisseur_id: { type: [integer, 'null'], minimum: 1 }
+        seuil_alerte: { type: integer, minimum: 0 }
+        stock_securite: { type: integer, minimum: 0 }
+        prix_vente: { type: number, minimum: 0 }
+        prix_achat: { type: number, minimum: 0 }
+        taux_tva: { type: number, minimum: 0, maximum: 100 }
+        date_expiration: { type: [string, 'null'], format: date }
+        emplacement: { type: [string, 'null'], maxLength: 100 }
+        type_produit: { type: string, enum: [produit, service], default: produit }
+        suit_stock: { type: boolean }
+    StockMovement:
+      type: object
+      additionalProperties: false
+      required: [produit_id, type_mouvement, quantite, motif]
+      properties:
+        produit_id: { type: integer, minimum: 1 }
+        type_mouvement: { type: string, enum: [entree, sortie, ajustement, retour] }
+        quantite: { type: integer, not: { const: 0 } }
+        motif: { type: string, minLength: 1, maxLength: 1000 }
+        vente_id: { type: [integer, 'null'], minimum: 1 }
+    CreateSale:
+      type: object
+      additionalProperties: false
+      required: [reference_vente, lignes]
+      properties:
+        client_id: { type: [integer, 'null'], minimum: 1 }
+        reference_vente: { type: string, minLength: 1, maxLength: 50 }
+        canal: { type: string, enum: [boutique, site_web, marketplace, telephone, autre] }
+        statut: { type: string, enum: [en_attente, confirmee, payee] }
+        remise: { type: number, minimum: 0 }
+        frais_livraison: { type: number, minimum: 0 }
+        lignes:
+          type: array
+          minItems: 1
+          maxItems: 200
+          items:
+            type: object
+            additionalProperties: false
+            required: [produit_id, quantite]
+            properties:
+              produit_id: { type: integer, minimum: 1 }
+              quantite: { type: integer, minimum: 1, maximum: 1000000 }
+              remise_ligne: { type: number, minimum: 0 }
+    UpdateProduct:
+      type: object
+      additionalProperties: false
+      properties:
+        nom: { type: string, minLength: 1, maxLength: 255 }
+        reference_produit: { type: string, minLength: 1, maxLength: 100 }
+        code_barres: { type: [string, 'null'], maxLength: 100 }
+        categorie: { type: [string, 'null'], maxLength: 100 }
+        fournisseur_id: { type: [integer, 'null'], minimum: 1 }
+        seuil_alerte: { type: integer, minimum: 0 }
+        stock_securite: { type: integer, minimum: 0 }
+        prix_vente: { type: number, minimum: 0 }
+        prix_achat: { type: number, minimum: 0 }
+        taux_tva: { type: number, minimum: 0, maximum: 100 }
+        date_expiration: { type: [string, 'null'], format: date }
+        emplacement: { type: [string, 'null'], maxLength: 100 }
+        type_produit: { type: string, enum: [produit, service] }
+        suit_stock: { type: boolean }
+    Error:
+      type: object
+      properties:
+        success: { type: boolean, const: false }
+        message: { type: string }
+        request_id: { type: string, format: uuid }
+  responses:
+    BadRequest:
+      description: Corps ou paramètres invalides
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Unauthorized:
+      description: Token absent, invalide ou expiré
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Forbidden:
+      description: Refus générique sans révéler l’existence d’une ressource étrangère
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Conflict:
+      description: Conflit d’unicité ou d’état
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Unprocessable:
+      description: Invariant métier ou contrainte non satisfait
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    RateLimited:
+      description: Limite globale ou auth dépassée
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    AuthUnavailable:
+      description: Supabase Auth indisponible
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }

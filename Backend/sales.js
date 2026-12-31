@@ -40,7 +40,9 @@ export async function persistSale(client, { store_id, sale_reference, status, cu
                 [item.product_id, store_id]
             );
             if (!product.rows.length) {
-                throw new Error(`Le produit ${item.product_id} n'appartient pas au magasin de démonstration.`);
+                const error = new Error('Accès non autorisé à cette ressource.');
+                error.code = 'RESOURCE_FORBIDDEN';
+                throw error;
             }
             if (product.rows[0].reference_cost === null) {
                 const error = new Error(`Le produit ${item.product_id} doit avoir un coût de référence pour calculer la marge réelle.`);

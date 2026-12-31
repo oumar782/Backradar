@@ -1,74 +1,83 @@
 // server.js
+import "./env.js";
 import express from "express";
 import cors from "cors";
-import dotenv from "dotenv";
+import helmet from "helmet";
+import rateLimit from "express-rate-limit";
+import { randomUUID } from "node:crypto";
 
-// ⚠️ Charger dotenv EN PREMIER
-dotenv.config();
-
-// Import de la DB (après dotenv pour que DATABASE_URL soit dispo)
-import db from "./db.js";
+import db, { formatDbError } from "./db.js";
 import { cleanExpiredDemoStores } from './demo-store.js';
-
-// ⚠️ Décommenter UNIQUEMENT si le fichier existe et exporte bien un router
+import { requireAuth } from './auth.js';
+import AuthRoutes from './routes/auth.js';
+import CommerceRoutes from './routes/commerces.js';
+import CommerceDataRoutes from './routes/commerce.js';
+import OperationsRoutes from './routes/operations.js';
+import AnalyticsRoutes from './routes/analytics.js';
 import Demo from './Gestiondemo/demo.js';
 
-// ============================================
-// INITIALISATION APP
-// ============================================
 const app = express();
+app.set('trust proxy', process.env.TRUST_PROXY === 'true' ? 1 : false);
+app.use((req, res, next) => {
+  req.requestId = randomUUID();
+  res.setHeader('X-Request-Id', req.requestId);
+  next();
+});
+app.use(helmet());
 
-// ============================================
-// MIDDLEWARES GLOBAUX
-// ============================================
+const defaultOrigins = ['http://localhost:5173', 'http://localhost:5174', 'https://mon-radar.vercel.app'];
+const configuredOrigins = process.env.CORS_ORIGINS || (process.env.NODE_ENV === 'production' ? '' : defaultOrigins.join(','));
+const allowedOrigins = configuredOrigins.split(',').map(origin => origin.trim()).filter(Boolean);
+
 app.use(
   cors({
-    origin: [
-      "http://localhost:5173",
-      "http://localhost:5174",
-      "https://mon-radar.vercel.app"
-    ],
+    origin(origin, callback) {
+      if (!origin || allowedOrigins.includes(origin)) return callback(null, true);
+      return callback(null, false);
+    },
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
     allowedHeaders: ["Content-Type", "Authorization", "X-Demo-Token"],
     credentials: true,
   })
 );
 
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
+app.use(express.json({ limit: '1mb' }));
+app.use(express.urlencoded({ extended: true, limit: '100kb', parameterLimit: 100 }));
 
-// ============================================
-// ROUTE RACINE
-// ============================================
+const apiLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 240, standardHeaders: 'draft-8', legacyHeaders: false });
+const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 12, standardHeaders: 'draft-8', legacyHeaders: false });
+app.use('/api', apiLimiter);
+
 app.get("/", (req, res) => {
   res.json({
-    message: "✅ Serveur backend FootSpace en marche",
+    message: "✅ Serveur backend Mon Radar en marche",
     version: "1.0.0",
     timestamp: new Date().toISOString(),
     environment: process.env.NODE_ENV || "development",
   });
 });
 
-// ============================================
-// ROUTES PRINCIPALES
-// ============================================
-app.use('/api/demo', Demo);
+const demoEnabled = process.env.ENABLE_DEMO_API === 'true';
+if (demoEnabled) app.use('/api/demo', Demo);
 
-const cleanupDemoData = () => cleanExpiredDemoStores(db).catch(error => {
-  console.error('Nettoyage des données temporaires de démo impossible:', error.message);
-});
-cleanupDemoData();
-const demoCleanupTimer = setInterval(cleanupDemoData, 60 * 1000);
-demoCleanupTimer.unref();
-// app.use('/api/creneaux-analyses', CreneauxAnalyses); // si utilisé
+if (demoEnabled) {
+  const cleanupDemoData = () => cleanExpiredDemoStores(db).catch(error => {
+    console.error('Nettoyage des données temporaires de démo impossible:', { code: error.code || error.name });
+  });
+  cleanupDemoData();
+  const demoCleanupTimer = setInterval(cleanupDemoData, 60 * 1000);
+  demoCleanupTimer.unref();
+}
 
-// ============================================
-// HEALTH CHECK
-// ============================================
+app.use('/api/v1/auth', authLimiter, AuthRoutes);
+
+// ─── ROUTES COMMERCES ───
+app.use('/api/v1/commerces', requireAuth, CommerceRoutes, CommerceDataRoutes, OperationsRoutes, AnalyticsRoutes);
+
+// ─── HEALTH CHECK ───
 app.get("/api/health", async (req, res) => {
   try {
     const dbResult = await db.query("SELECT NOW() as current_time");
-
     res.status(200).json({
       status: "healthy",
       timestamp: new Date().toISOString(),
@@ -76,98 +85,81 @@ app.get("/api/health", async (req, res) => {
       environment: process.env.NODE_ENV || "development",
       database: "connected",
       databaseTime: dbResult.rows[0].current_time,
-      resendConfigured: !!process.env.RESEND_API_KEY,
-      cloudinaryConfigured: !!process.env.CLOUDINARY_CLOUD_NAME,
+      apiVersion: 'v1'
     });
   } catch (error) {
+    const dbError = formatDbError(error);
+    console.error("Échec du healthcheck base de données:", dbError);
     res.status(500).json({
       status: "unhealthy",
       timestamp: new Date().toISOString(),
       database: "disconnected",
-      error: error.message,
+      ...(process.env.NODE_ENV !== 'production' ? { error: dbError } : {})
     });
   }
 });
 
-// ============================================
-// CONFIG CHECK
-// ============================================
 app.get("/api/config", (req, res) => {
-  const safeConfig = {
+  res.json({
     success: true,
     nodeEnv: process.env.NODE_ENV,
     resendConfigured: !!process.env.RESEND_API_KEY,
     cloudinaryConfigured: !!process.env.CLOUDINARY_CLOUD_NAME,
     databaseConfigured: !!process.env.DATABASE_URL,
-    keyLengths: {
-      resend: process.env.RESEND_API_KEY ? process.env.RESEND_API_KEY.length : 0,
-      cloudinary: process.env.CLOUDINARY_API_KEY
-        ? process.env.CLOUDINARY_API_KEY.length
-        : 0,
-    },
-  };
-
-  res.json(safeConfig);
-});
-
-// ============================================
-// GESTION DES ERREURS (doit être après toutes les routes)
-// ============================================
-app.use((err, req, res, next) => {
-  console.error("❌ Erreur:", err.stack);
-
-  if (err.name === "ValidationError") {
-    return res.status(422).json({
-      success: false,
-      message: "Erreur de validation",
-      errors: err.errors,
-    });
-  }
-
-  if (err.message?.includes("Resend") || err.message?.includes("email")) {
-    return res.status(500).json({
-      success: false,
-      message: "Erreur lors de l'envoi de l'email",
-      error:
-        process.env.NODE_ENV === "development"
-          ? err.message
-          : "Service email temporairement indisponible",
-    });
-  }
-
-  res.status(err.status || 500).json({
-    success: false,
-    message: err.message || "Erreur interne du serveur",
-    ...(process.env.NODE_ENV === "development" && { stack: err.stack }),
+    supabaseConfigured: !!process.env.SUPABASE_URL && !!process.env.SUPABASE_ANON_KEY,
   });
 });
 
-// ============================================
-// LANCEMENT DU SERVEUR
-// ============================================
+// ─── GESTION DES ERREURS (DÉTAILLÉE) ───
+app.use((err, req, res, next) => {
+  console.error('🔴 ERREUR API:', {
+    requestId: req.requestId,
+    name: err.name,
+    code: err.code,
+    message: err.message,
+    detail: err.detail || err.details
+  });
+
+  const status = Number.isInteger(err.status) && err.status >= 400 && err.status < 500 ? err.status : 500;
+
+  // 👇 On renvoie les détails exacts pour que le frontend puisse les afficher
+  res.status(status).json({
+    success: false,
+    message: err.message || 'Erreur interne du serveur.',
+    code: err.code,
+    detail: err.detail,
+    request_id: req.requestId,
+  });
+});
+
+// ─── LANCEMENT ───
 if (!process.env.VERCEL) {
   const PORT = process.env.PORT || 5000;
-
   app.listen(PORT, () => {
     console.log(`
 ╔══════════════════════════════════════════════════════════════╗
-║     🚀 SERVEUR Mon radar DÉMARRÉ AVEC SUCCÈS 🚀              ║
+║     🚀 SERVEUR Mon Radar DÉMARRÉ AVEC SUCCÈS 🚀              ║
 ╚══════════════════════════════════════════════════════════════╝
 
 📡 PORT: ${PORT}
 🌍 Environnement: ${process.env.NODE_ENV || "development"}
-📧 Resend: ${process.env.RESEND_API_KEY ? "✅ OUI" : "❌ NON"}
-☁️  Cloudinary: ${process.env.CLOUDINARY_CLOUD_NAME ? "✅ OUI" : "❌ NON"}
-🗄️  Base de données: ${process.env.DATABASE_URL ? "✅ CONNECTÉE" : "❌ NON CONNECTÉE"}
+
+🗄️  Base de données: ${process.env.DATABASE_URL ? "✅ CONFIGURÉE" : "❌ NON CONFIGURÉE"}
+🔐 Supabase Auth: ${process.env.SUPABASE_URL && process.env.SUPABASE_ANON_KEY ? "✅ CONFIGURÉ" : "❌ NON CONFIGURÉ"}
 `);
 
-    if (!process.env.RESEND_API_KEY) {
-      console.warn("⚠️  ATTENTION: RESEND_API_KEY manquante - Les emails ne fonctionneront pas");
-    }
+    if (!process.env.RESEND_API_KEY) console.warn("⚠️  RESEND_API_KEY manquante");
     if (!process.env.DATABASE_URL) {
-      console.warn("⚠️  ATTENTION: DATABASE_URL manquante - La base de données ne fonctionnera pas");
+      console.warn("⚠️  DATABASE_URL manquante");
+    } else {
+      db.query("SELECT 1")
+        .then(() => console.log("✅ Connexion PostgreSQL vérifiée avec succès"))
+        .catch((error) => console.error("❌ Connexion PostgreSQL échouée:", formatDbError(error)));
     }
   });
+  if (process.env.DATABASE_URL) {
+    console.log("[DB] user =", new URL(process.env.DATABASE_URL).username);
+  }
 }
 
 export default app;
