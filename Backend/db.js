@@ -9,11 +9,6 @@ import "./env.js";
 
 const caCertificate = process.env.DATABASE_SSL_CA?.trim();
 
-if (!caCertificate) {
-  throw new Error(
-    "DATABASE_SSL_CA manquante : certificat CA Supabase requis."
-  );
-}
 
 const ssl = {
   rejectUnauthorized: true,
