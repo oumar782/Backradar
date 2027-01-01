@@ -1,6 +1,10 @@
-
 import { Pool } from "pg";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import "./env.js";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 // ==========================================
 // 1. CONFIGURATION DATABASE URL
@@ -27,12 +31,7 @@ if (parsedUrl.hostname.endsWith(".pooler.supabase.com")) {
 
 // Supprimer les paramètres SSL de l'URL.
 // Ils pourraient remplacer la configuration SSL explicite.
-[
-  "sslmode",
-  "sslrootcert",
-  "sslcert",
-  "sslkey"
-].forEach(param => {
+["sslmode", "sslrootcert", "sslcert", "sslkey"].forEach(param => {
   parsedUrl.searchParams.delete(param);
 });
 
@@ -42,16 +41,23 @@ const connectionString = parsedUrl.toString();
 // 2. CERTIFICAT RACINE SUPABASE
 // ==========================================
 
-const caCertificate = process.env.DATABASE_SSL_CA?.trim();
+let caCertificate;
+
+try {
+  caCertificate = fs
+    .readFileSync(path.join(__dirname, "certs", "supabase-ca.crt"), "utf8")
+    .trim();
+} catch (err) {
+  throw new Error(
+    `[DB] Impossible de lire certs/supabase-ca.crt : ${err.message}`
+  );
+}
 
 if (
-  !caCertificate ||
   !caCertificate.startsWith("-----BEGIN CERTIFICATE-----") ||
   !caCertificate.includes("-----END CERTIFICATE-----")
 ) {
-  throw new Error(
-    "[DB] DATABASE_SSL_CA absente ou certificat PEM invalide."
-  );
+  throw new Error("[DB] Certificat CA Supabase invalide.");
 }
 
 // ==========================================
